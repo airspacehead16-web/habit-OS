@@ -1,0 +1,22 @@
+{
+  "profile": {
+    "id": "p_default",
+    "name": "Default Profile",
+    "label": "Personal",
+    "emoji": "🚀",
+    "color": "#6366F1",
+    "createdAt": "2026-12-31T07:11:25.273Z"
+  },
+  "data": {
+    "waterToday": 0,
+    "waterGoal": 8,
+    "habits": [],
+    "goals": [],
+    "metrics": [],
+    "milestones": [],
+    "reviews": [],
+    "badgesUnlocked": {},
+    "heatmap": {},
+    "lastUpdated": "2026-12-31T07:11:25.274Z"
+  }
+}
