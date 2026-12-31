@@ -8,15 +8,17 @@
     "createdAt": "2026-12-31T07:11:25.273Z"
   },
   "data": {
-    "waterToday": 0,
+    "waterToday": 2,
     "waterGoal": 8,
     "habits": [],
     "goals": [],
     "metrics": [],
     "milestones": [],
     "reviews": [],
-    "badgesUnlocked": {},
+    "badgesUnlocked": {
+      "still_waters": "2026-12-31T07:20:35.108Z"
+    },
     "heatmap": {},
-    "lastUpdated": "2026-12-31T07:11:25.274Z"
+    "lastUpdated": "2026-12-31T07:20:35.320Z"
   }
 }
