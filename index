@@ -1,0 +1,2137 @@
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import {
+  Activity,
+  BarChart3,
+  BookOpen,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Cloud,
+  CloudOff,
+  Download,
+  Droplets,
+  Dumbbell,
+  Edit3,
+  Eye,
+  EyeOff,
+  Flame,
+  FolderGit2,
+  Heart,
+  Home,
+  Info,
+  Link2,
+  Loader2,
+  Minus,
+  Moon,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings as SettingsIcon,
+  ShieldAlert,
+  Sparkles,
+  Target,
+  Trash2,
+  TrendingUp,
+  Trophy,
+  Unlink,
+  Upload,
+  Waves,
+  Bike,
+  X,
+  Zap,
+  Bookmark,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  AreaChart,
+  Area,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Cell,
+} from 'recharts';
+
+// ============================================================================
+// DESIGN TOKENS — CYAN & BLACK GRADIENT + GLOO GLASSY SYSTEM
+// ============================================================================
+const COLORS = {
+  bg: '#06090B',
+  surface: '#081214',
+  cyan: '#00D5B8',
+  cyanBright: '#19F0D3',
+  tealDeep: '#045E54',
+  tealMuted: '#173936',
+  yellow: '#DFFF00',
+  emerald: '#10B981',
+  ice: '#E8EEF2',
+  steel: '#8A9CA0',
+  danger: '#FF5C5C',
+  amber: '#FFB020',
+};
+
+const STORAGE_KEY = 'vectra_lab_cyan_glass_v4';
+const SCHEMA_VERSION = '2027.4.0';
+const TODAY_ISO = '2027-01-01';
+
+const RESEARCH_CATEGORIES = [
+  'Endurance physiology',
+  'Running biomechanics',
+  'Cycling physiology',
+  'Cardiovascular health',
+  'Muscular adaptation',
+  'Recovery & fatigue',
+  'Nutrition & hydration',
+  'Sleep & performance',
+];
+
+const JOURNAL_CATEGORIES = [
+  'Training',
+  'Fatigue/Soreness',
+  'Discomfort',
+  'Race Report',
+  'Reflection',
+  'Nutrition',
+  'General',
+];
+
+// ============================================================================
+// CUSTOM GEOMETRIC SVG BRAND MARK — VECTRA LAB
+// ============================================================================
+const VectraLogo = ({ size = 34, compact = false }) => (
+  <div className="flex items-center gap-2.5 select-none shrink-0">
+    <div
+      className="relative flex items-center justify-center rounded-xl shrink-0"
+      style={{
+        width: size,
+        height: size,
+        background: 'linear-gradient(135deg, rgba(0,213,184,0.3) 0%, rgba(6,9,11,0.95) 100%)',
+        border: '1px solid rgba(0,213,184,0.55)',
+        boxShadow: '0 0 20px rgba(0,213,184,0.35), inset 0 1px 0 rgba(255,255,255,0.28)',
+      }}
+    >
+      <svg
+        width={size * 0.72}
+        height={size * 0.72}
+        viewBox="0 0 48 48"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-label="VECTRA LAB emblem"
+      >
+        <path
+          d="M9 11L24 38L39 11H31.5L24 25.5L16.5 11H9Z"
+          fill="rgba(6,9,11,0.75)"
+          stroke="#00D5B8"
+          strokeWidth="2.8"
+          strokeLinejoin="miter"
+        />
+        <path
+          d="M4 26H15L19 18.5L24 31.5L29 15L33 26H44"
+          stroke="#FFFFFF"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx="24" cy="31.5" r="2.6" fill="#00D5B8" />
+      </svg>
+    </div>
+    {!compact && (
+      <div className="flex flex-col leading-none">
+        <span className="font-display font-extrabold tracking-[0.14em] text-white text-lg">
+          VECTRA <span className="text-[#00D5B8]">LAB</span>
+        </span>
+        <span className="text-[8.5px] tracking-[0.26em] uppercase text-[#8A9CA0] font-semibold mt-0.5">
+          Athlete OS • 2027
+        </span>
+      </div>
+    )}
+  </div>
+);
+
+// ============================================================================
+// UTILITY FUNCTIONS & UTF-8 SAFE BASE64
+// ============================================================================
+const uid = (prefix = 'id') => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+const utf8ToBase64 = (str) => {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  bytes.forEach((b) => (binary += String.fromCharCode(b)));
+  return btoa(binary);
+};
+
+const base64ToUtf8 = (b64) => {
+  const clean = b64.replace(/\s/g, '');
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+};
+
+const formatDuration = (totalMinutes) => {
+  if (!totalMinutes || totalMinutes <= 0) return '0m';
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = Math.round(totalMinutes % 60);
+  return hrs === 0 ? `${mins}m` : `${hrs}h ${String(mins).padStart(2, '0')}m`;
+};
+
+const formatPace = (distanceKm, durationMin, units = 'metric') => {
+  if (!distanceKm || distanceKm <= 0 || !durationMin || durationMin <= 0) return '—';
+  const dist = units === 'imperial' ? distanceKm * 0.621371 : distanceKm;
+  const paceDec = durationMin / dist;
+  const mins = Math.floor(paceDec);
+  const secs = Math.round((paceDec - mins) * 60);
+  return `${mins}:${String(secs).padStart(2, '0')} /${units === 'imperial' ? 'mi' : 'km'}`;
+};
+
+const formatSpeed = (distanceKm, durationMin, units = 'metric') => {
+  if (!distanceKm || distanceKm <= 0 || !durationMin || durationMin <= 0) return '0.0';
+  const dist = units === 'imperial' ? distanceKm * 0.621371 : distanceKm;
+  return (dist / (durationMin / 60)).toFixed(1);
+};
+
+const formatDist = (km, units = 'metric', decimals = 1) => {
+  if (km == null || isNaN(km)) return '0.0';
+  return (units === 'imperial' ? km * 0.621371 : km).toFixed(decimals);
+};
+
+const distUnit = (units) => (units === 'imperial' ? 'mi' : 'km');
+const speedUnit = (units) => (units === 'imperial' ? 'mph' : 'km/h');
+const weightUnit = (units) => (units === 'imperial' ? 'lb' : 'kg');
+
+// Strictly ZERO prerequisite data on first load
+const createEmptyState = () => ({
+  schemaVersion: SCHEMA_VERSION,
+  profile: {
+    name: 'Athlete',
+    athleteType: 'Endurance Athlete',
+    heightCm: null,
+  },
+  settings: {
+    units: 'metric',
+    dateFormat: 'YYYY-MM-DD',
+    swimmingEnabled: false,
+    weeklyRunTargetKm: 40,
+    weeklyCycleTargetKm: 100,
+    monthlySessionsTarget: 20,
+    hydrationGoalGlasses: 10,
+    autoSyncEnabled: false,
+    githubOwner: '',
+    githubRepo: 'vectra-lab-data',
+    githubBranch: 'main',
+  },
+  hydrationByDate: {},
+  workouts: [],
+  recoveryLogs: [],
+  personalRecords: [],
+  plannedSessions: [],
+  journalEntries: [],
+  goals: [],
+  researchItems: [],
+  syncHistory: [
+    {
+      id: 'sync_init',
+      timestamp: '09:44',
+      status: 'local',
+      message: 'Zero-data workspace initialized locally.',
+    },
+  ],
+});
+
+// ============================================================================
+// UI PRIMITIVES — CYAN-BLACK GRADIENT CARDS & GLOO GLASSY SURFACES
+// ============================================================================
+const GlassCard = ({ children, className = '' }) => (
+  <div className={`gloo-glass rounded-3xl ${className}`}>{children}</div>
+);
+
+const GradientStatCard = ({ icon: Icon, label, value, unit, sublabel, onClick }) => (
+  <div
+    onClick={onClick}
+    className={`cyan-grad-card rounded-3xl p-4 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5 ${
+      onClick ? 'cursor-pointer' : ''
+    }`}
+  >
+    <div className="flex items-start justify-between gap-2">
+      <div className="w-9 h-9 rounded-full bg-white text-[#061113] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.35)] shrink-0">
+        <Icon size={17} strokeWidth={2.4} />
+      </div>
+      {sublabel && (
+        <span className="text-[9px] font-bold uppercase tracking-wider text-white/85 bg-black/25 px-2 py-0.5 rounded-full border border-white/15">
+          {sublabel}
+        </span>
+      )}
+    </div>
+    <div className="mt-4">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-white/80">{label}</div>
+      <div className="flex items-baseline gap-1 mt-0.5 tabular-nums">
+        <span className="font-display text-3xl font-extrabold text-white leading-none">{value}</span>
+        {unit && <span className="text-[11px] font-semibold uppercase text-white/75">{unit}</span>}
+      </div>
+    </div>
+  </div>
+);
+
+const Badge = ({ children, variant = 'default' }) => {
+  const styles = {
+    default: 'bg-white/10 text-white border-white/15',
+    cyan: 'bg-[#00D5B8]/20 text-[#19F0D3] border-[#00D5B8]/40',
+    yellow: 'bg-[#DFFF00]/15 text-[#DFFF00] border-[#DFFF00]/35',
+    emerald: 'bg-[#10B981]/20 text-[#34D399] border-[#10B981]/40',
+    danger: 'bg-[#FF5C5C]/20 text-[#FF8585] border-[#FF5C5C]/40',
+    amber: 'bg-[#FFB020]/20 text-[#FFD07A] border-[#FFB020]/40',
+  };
+  return (
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border rounded-full ${styles[variant] || styles.default}`}>
+      {children}
+    </span>
+  );
+};
+
+const SectionHeader = ({ title, subtitle, action }) => (
+  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
+    <div>
+      <h2 className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wide text-white leading-none">
+        {title}
+      </h2>
+      {subtitle && <p className="text-xs sm:text-sm text-[#8A9CA0] mt-1">{subtitle}</p>}
+    </div>
+    {action && <div className="shrink-0">{action}</div>}
+  </div>
+);
+
+const EmptyFrame = ({ icon: Icon, title, description, actionLabel, onAction, compact = false }) => (
+  <div
+    className={`flex flex-col items-center justify-center text-center border border-dashed border-white/15 rounded-3xl bg-black/25 ${
+      compact ? 'py-6 px-4' : 'py-10 px-6'
+    }`}
+  >
+    {Icon && (
+      <div className="w-10 h-10 rounded-2xl bg-[#00D5B8]/15 border border-[#00D5B8]/35 flex items-center justify-center mb-2.5 text-[#00D5B8]">
+        <Icon size={18} />
+      </div>
+    )}
+    <h3 className="font-display text-base font-bold uppercase tracking-wider text-white">{title}</h3>
+    {description && <p className="text-xs text-[#8A9CA0] max-w-sm mt-1 leading-relaxed">{description}</p>}
+    {actionLabel && onAction && (
+      <button
+        onClick={onAction}
+        className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase tracking-wider hover:bg-[#19F0D3] shadow-[0_0_20px_rgba(0,213,184,0.45)] cursor-pointer"
+      >
+        <Plus size={13} /> {actionLabel}
+      </button>
+    )}
+  </div>
+);
+
+const CustomTooltip = ({ active, payload, label, unit = '' }) => {
+  if (!active || !payload || !payload.length) return null;
+  return (
+    <div className="gloo-glass rounded-2xl px-3.5 py-2 text-xs shadow-2xl border border-[#00D5B8]/40">
+      <div className="text-[#8A9CA0] font-semibold mb-1">{label}</div>
+      {payload.map((entry, idx) => (
+        <div key={idx} className="flex items-center justify-between gap-4 tabular-nums">
+          <span className="flex items-center gap-1.5 text-white">
+            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color || COLORS.cyan }} />
+            {entry.name}
+          </span>
+          <span className="font-bold text-[#00D5B8]">
+            {entry.value} {entry.unit || unit}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// Semicircular Hero Progress Arc Gauge
+const HeroArcGauge = ({ percent = null, primaryLabel, subLabel }) => {
+  const r = 84;
+  const cx = 110;
+  const cy = 100;
+  const semiCirc = Math.PI * r;
+  const hasVal = percent != null && !isNaN(percent);
+  const clamped = hasVal ? Math.max(0, Math.min(100, percent)) : 0;
+  const dashOffset = semiCirc * (1 - clamped / 100);
+
+  return (
+    <div className="relative flex flex-col items-center justify-center">
+      <svg width="220" height="118" viewBox="0 0 220 118" className="overflow-visible">
+        <defs>
+          <linearGradient id="arcCyanGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="65%" stopColor="#00D5B8" />
+            <stop offset="100%" stopColor="#19F0D3" />
+          </linearGradient>
+        </defs>
+        <path
+          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
+          fill="none"
+          stroke="rgba(255,255,255,0.18)"
+          strokeWidth="11"
+          strokeLinecap="round"
+        />
+        {hasVal && clamped > 0 && (
+          <path
+            d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
+            fill="none"
+            stroke="url(#arcCyanGrad)"
+            strokeWidth="11"
+            strokeLinecap="round"
+            strokeDasharray={semiCirc}
+            strokeDashoffset={dashOffset}
+            className="transition-all duration-700"
+            style={{ filter: 'drop-shadow(0 0 10px rgba(0,213,184,0.65))' }}
+          />
+        )}
+      </svg>
+      <div className="absolute bottom-2 flex flex-col items-center text-center">
+        <span className="font-display text-4xl sm:text-5xl font-extrabold text-white tabular-nums leading-none">
+          {hasVal ? `${Math.round(clamped)}%` : '—'}
+        </span>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#19F0D3] mt-1">{primaryLabel}</span>
+        {subLabel && <span className="text-[10px] text-white/75">{subLabel}</span>}
+      </div>
+    </div>
+  );
+};
+
+// Dark Rounded Circular Ring Gauge
+const RingMetricCard = ({ label, value, unit, percent = 0, color = COLORS.cyan, onClick }) => {
+  const size = 94;
+  const stroke = 8;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, percent || 0));
+  const offset = circ * (1 - clamped / 100);
+
+  return (
+    <div
+      onClick={onClick}
+      className="rounded-3xl bg-[#0A1113]/90 border border-white/10 p-3.5 flex flex-col items-center justify-center text-center hover:border-[#00D5B8]/40 transition-all cursor-pointer"
+    >
+      <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+        <svg width={size} height={size} className="-rotate-90">
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth={stroke} />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={circ}
+            strokeDashoffset={offset}
+            className="transition-all duration-500"
+            style={{ filter: clamped > 0 ? `drop-shadow(0 0 8px ${color})` : 'none' }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+          <span className="font-display text-2xl font-extrabold text-white tabular-nums">{value}</span>
+          <span className="text-[9px] uppercase tracking-wider text-[#8A9CA0] mt-0.5">{unit}</span>
+        </div>
+      </div>
+      <span className="text-[10px] font-bold uppercase tracking-wider text-white/80 mt-2">{label}</span>
+    </div>
+  );
+};
+
+// 365-Day Consistency Heatmap Matrix
+const ConsistencyHeatmap = ({ workouts }) => {
+  const countsByDate = useMemo(() => {
+    const map = {};
+    workouts.forEach((w) => {
+      map[w.date] = (map[w.date] || 0) + 1;
+    });
+    return map;
+  }, [workouts]);
+
+  const cells = useMemo(() => {
+    const arr = [];
+    const end = new Date('2027-01-01');
+    for (let i = 364; i >= 0; i--) {
+      const d = new Date(end);
+      d.setDate(end.getDate() - i);
+      const iso = d.toISOString().slice(0, 10);
+      arr.push({ iso, count: countsByDate[iso] || 0 });
+    }
+    return arr;
+  }, [countsByDate]);
+
+  return (
+    <div className="overflow-x-auto pb-1">
+      <div className="grid grid-flow-col grid-rows-7 gap-1 min-w-[660px]">
+        {cells.map((c) => (
+          <div
+            key={c.iso}
+            title={`${c.iso}: ${c.count} workout(s)`}
+            className="w-2.5 h-2.5 rounded-[3px] transition-colors"
+            style={{
+              backgroundColor:
+                c.count === 0
+                  ? 'rgba(255,255,255,0.06)'
+                  : c.count === 1
+                  ? 'rgba(0,213,184,0.45)'
+                  : c.count === 2
+                  ? 'rgba(0,213,184,0.78)'
+                  : '#19F0D3',
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// WORKOUT ENTRY MODAL
+// ============================================================================
+const WorkoutModal = ({ isOpen, onClose, onSave, initialWorkout, swimmingEnabled, units }) => {
+  const [discipline, setDiscipline] = useState('running');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [form, setForm] = useState({
+    date: TODAY_ISO,
+    title: '',
+    type: 'Easy',
+    distanceKm: '',
+    durationMin: '',
+    avgHR: '',
+    maxHR: '',
+    elevationM: '',
+    cadence: '',
+    splits: '',
+    exercise: '',
+    sets: '',
+    reps: '',
+    weightKg: '',
+    rpe: '5',
+    notes: '',
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialWorkout) {
+      setDiscipline(initialWorkout.discipline || 'running');
+      setForm({
+        date: initialWorkout.date || TODAY_ISO,
+        title: initialWorkout.title || '',
+        type: initialWorkout.type || 'Easy',
+        distanceKm: initialWorkout.distanceKm ?? '',
+        durationMin: initialWorkout.durationMin ?? '',
+        avgHR: initialWorkout.avgHR ?? '',
+        maxHR: initialWorkout.maxHR ?? '',
+        elevationM: initialWorkout.elevationM ?? '',
+        cadence: initialWorkout.cadence ?? '',
+        splits: initialWorkout.splits ?? '',
+        exercise: initialWorkout.exercise ?? '',
+        sets: initialWorkout.sets ?? '',
+        reps: initialWorkout.reps ?? '',
+        weightKg: initialWorkout.weightKg ?? '',
+        rpe: String(initialWorkout.rpe ?? '5'),
+        notes: initialWorkout.notes ?? '',
+      });
+      setShowAdvanced(true);
+    } else {
+      setDiscipline('running');
+      setForm({
+        date: TODAY_ISO,
+        title: '',
+        type: 'Easy',
+        distanceKm: '',
+        durationMin: '',
+        avgHR: '',
+        maxHR: '',
+        elevationM: '',
+        cadence: '',
+        splits: '',
+        exercise: '',
+        sets: '',
+        reps: '',
+        weightKg: '',
+        rpe: '5',
+        notes: '',
+      });
+      setShowAdvanced(false);
+    }
+  }, [isOpen, initialWorkout]);
+
+  if (!isOpen) return null;
+
+  const autoPace = formatPace(parseFloat(form.distanceKm) || 0, parseFloat(form.durationMin) || 0, units);
+  const autoSpeed = formatSpeed(parseFloat(form.distanceKm) || 0, parseFloat(form.durationMin) || 0, units);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSave({
+      id: initialWorkout?.id || uid('w'),
+      discipline,
+      date: form.date,
+      title: form.title || `${discipline.charAt(0).toUpperCase() + discipline.slice(1)} Session`,
+      type: form.type,
+      distanceKm: discipline === 'strength' ? 0 : parseFloat(form.distanceKm) || 0,
+      durationMin: parseFloat(form.durationMin) || 0,
+      avgHR: form.avgHR ? parseInt(form.avgHR, 10) : null,
+      maxHR: form.maxHR ? parseInt(form.maxHR, 10) : null,
+      elevationM: form.elevationM ? parseFloat(form.elevationM) : null,
+      cadence: form.cadence ? parseInt(form.cadence, 10) : null,
+      splits: form.splits,
+      exercise: form.exercise,
+      sets: form.sets ? parseInt(form.sets, 10) : null,
+      reps: form.reps ? parseInt(form.reps, 10) : null,
+      weightKg: form.weightKg ? parseFloat(form.weightKg) : null,
+      rpe: parseInt(form.rpe, 10) || 5,
+      notes: form.notes,
+      source: 'manual',
+    });
+    onClose();
+  };
+
+  const disciplines = [
+    { id: 'running', label: 'Running', icon: Activity },
+    { id: 'cycling', label: 'Cycling', icon: Bike },
+    ...(swimmingEnabled ? [{ id: 'swimming', label: 'Swimming', icon: Waves }] : []),
+    { id: 'strength', label: 'Strength', icon: Dumbbell },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-3 sm:p-5">
+      <div className="gloo-glass w-full max-w-2xl rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden border border-[#00D5B8]/35">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+          <div>
+            <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-white">
+              {initialWorkout ? 'Edit Workout' : 'Log Workout'}
+            </h3>
+            <p className="text-xs text-[#8A9CA0]">Manual telemetry • auto-calculated pace & speed</p>
+          </div>
+          <button onClick={onClose} className="p-2 rounded-full text-[#8A9CA0] hover:text-white hover:bg-white/10 cursor-pointer">
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-4">
+          <div className="gloo-glass rounded-full p-1 flex flex-wrap gap-1">
+            {disciplines.map((d) => {
+              const Icon = d.icon;
+              const active = discipline === d.id;
+              return (
+                <button
+                  type="button"
+                  key={d.id}
+                  onClick={() => setDiscipline(d.id)}
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                    active ? 'bg-[#00D5B8] text-[#051011] shadow-[0_0_20px_rgba(0,213,184,0.45)]' : 'text-[#8A9CA0] hover:text-white'
+                  }`}
+                >
+                  <Icon size={14} /> {d.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Session Title</label>
+              <input
+                type="text"
+                placeholder="e.g., Threshold Intervals"
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                className="glass-input w-full rounded-2xl px-3.5 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Date</label>
+              <input
+                type="date"
+                required
+                value={form.date}
+                onChange={(e) => setForm({ ...form, date: e.target.value })}
+                className="glass-input w-full rounded-2xl px-3.5 py-2 text-sm text-white"
+              />
+            </div>
+          </div>
+
+          {discipline !== 'strength' ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Distance (km)</label>
+                <input type="number" step="0.01" required placeholder="10.0" value={form.distanceKm} onChange={(e) => setForm({ ...form, distanceKm: e.target.value })} className="glass-input w-full rounded-2xl px-3 py-2 text-sm text-white tabular-nums" />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Duration (min)</label>
+                <input type="number" step="0.1" required placeholder="50" value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })} className="glass-input w-full rounded-2xl px-3 py-2 text-sm text-white tabular-nums" />
+              </div>
+              <div className="rounded-2xl bg-[#00D5B8]/15 border border-[#00D5B8]/40 px-3 py-1.5 flex flex-col justify-center">
+                <span className="text-[9px] uppercase tracking-wider text-[#8A9CA0]">
+                  {discipline === 'cycling' ? 'Auto Speed' : 'Auto Pace'}
+                </span>
+                <span className="font-display text-lg font-extrabold text-[#00D5B8] tabular-nums">
+                  {discipline === 'cycling' ? `${autoSpeed} ${speedUnit(units)}` : autoPace}
+                </span>
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">RPE (1–10)</label>
+                <input type="number" min="1" max="10" value={form.rpe} onChange={(e) => setForm({ ...form, rpe: e.target.value })} className="glass-input w-full rounded-2xl px-3 py-2 text-sm text-white tabular-nums" />
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="col-span-2">
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Exercise(s)</label>
+                <input type="text" required placeholder="e.g., Squat, RDL" value={form.exercise} onChange={(e) => setForm({ ...form, exercise: e.target.value })} className="glass-input w-full rounded-2xl px-3 py-2 text-sm text-white" />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Sets × Reps</label>
+                <div className="flex gap-1.5">
+                  <input type="number" placeholder="4" value={form.sets} onChange={(e) => setForm({ ...form, sets: e.target.value })} className="glass-input w-full rounded-2xl px-2 py-2 text-sm text-white" />
+                  <input type="number" placeholder="8" value={form.reps} onChange={(e) => setForm({ ...form, reps: e.target.value })} className="glass-input w-full rounded-2xl px-2 py-2 text-sm text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Duration (min)</label>
+                <input type="number" required placeholder="45" value={form.durationMin} onChange={(e) => setForm({ ...form, durationMin: e.target.value })} className="glass-input w-full rounded-2xl px-3 py-2 text-sm text-white" />
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowAdvanced(!showAdvanced)}
+            className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#00D5B8] hover:underline cursor-pointer"
+          >
+            {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            {showAdvanced ? 'Hide' : 'Show'} Advanced Telemetry
+          </button>
+
+          {showAdvanced && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-black/30 border border-white/10">
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Type</label>
+                <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className="glass-input w-full rounded-xl px-2.5 py-2 text-xs text-white">
+                  <option>Easy</option><option>Recovery</option><option>Endurance</option><option>Tempo</option>
+                  <option>Threshold</option><option>VO2 Max</option><option>Long Run</option><option>Race / TT</option><option>Strength</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Avg HR</label>
+                <input type="number" value={form.avgHR} onChange={(e) => setForm({ ...form, avgHR: e.target.value })} className="glass-input w-full rounded-xl px-2.5 py-2 text-xs text-white" />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Max HR</label>
+                <input type="number" value={form.maxHR} onChange={(e) => setForm({ ...form, maxHR: e.target.value })} className="glass-input w-full rounded-xl px-2.5 py-2 text-xs text-white" />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Elevation (m)</label>
+                <input type="number" value={form.elevationM} onChange={(e) => setForm({ ...form, elevationM: e.target.value })} className="glass-input w-full rounded-xl px-2.5 py-2 text-xs text-white" />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Cadence</label>
+                <input type="number" value={form.cadence} onChange={(e) => setForm({ ...form, cadence: e.target.value })} className="glass-input w-full rounded-xl px-2.5 py-2 text-xs text-white" />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Splits</label>
+                <input type="text" placeholder="e.g., 4:30, 4:28, 4:25" value={form.splits} onChange={(e) => setForm({ ...form, splits: e.target.value })} className="glass-input w-full rounded-xl px-2.5 py-2 text-xs text-white" />
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Notes</label>
+            <textarea rows="2" placeholder="Observations, terrain, fueling..." value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="glass-input w-full rounded-2xl px-3.5 py-2 text-sm text-white" />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2 border-t border-white/10">
+            <button type="button" onClick={onClose} className="px-4 py-2 rounded-full text-xs font-semibold text-[#8A9CA0] hover:text-white cursor-pointer">
+              Cancel
+            </button>
+            <button type="submit" className="px-5 py-2 rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase tracking-wider shadow-[0_0_22px_rgba(0,213,184,0.45)] cursor-pointer">
+              {initialWorkout ? 'Update' : 'Save Workout'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// MAIN APPLICATION
+// ============================================================================
+export default function App() {
+  const [state, setState] = useState(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.schemaVersion) return parsed;
+      }
+    } catch {
+      // Fallback to clean empty state
+    }
+    return createEmptyState();
+  });
+
+  // Memory-only GitHub PAT — NEVER persisted to localStorage
+  const [githubPat, setGithubPat] = useState('');
+  const [showPat, setShowPat] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('offline'); // 'offline' | 'connecting' | 'synced' | 'error'
+  const [lastSyncTime, setLastSyncTime] = useState(null);
+  const [syncError, setSyncError] = useState('');
+
+  const [activeNav, setActiveNav] = useState('overview');
+  const [workoutModalOpen, setWorkoutModalOpen] = useState(false);
+  const [editingWorkout, setEditingWorkout] = useState(null);
+  const [activeBarDay, setActiveBarDay] = useState(4);
+  const [toast, setToast] = useState(null);
+  const [scienceExpanded, setScienceExpanded] = useState(false);
+
+  // Filter states
+  const [trainingTab, setTrainingTab] = useState('all');
+  const [journalSearch, setJournalSearch] = useState('');
+  const [researchSearch, setResearchSearch] = useState('');
+  const [plannerView, setPlannerView] = useState('week');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [state]);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  const units = state.settings.units;
+
+  const navItems = [
+    { id: 'overview', label: 'Overview', icon: Home },
+    { id: 'training', label: 'Training', icon: Activity },
+    { id: 'performance', label: 'Performance', icon: TrendingUp },
+    { id: 'recovery', label: 'Recovery', icon: Heart },
+    { id: 'planner', label: 'Planner', icon: Calendar },
+    { id: 'journal', label: 'Journal', icon: Edit3 },
+    { id: 'goals', label: 'Goals', icon: Target },
+    { id: 'research', label: 'Research', icon: BookOpen },
+    { id: 'settings', label: 'Settings', icon: SettingsIcon },
+  ];
+
+  // Live GitHub Sync History logger
+  const logSync = useCallback((status, message) => {
+    const now = new Date();
+    const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    setState((prev) => ({
+      ...prev,
+      syncHistory: [{ id: uid('sh'), timestamp: ts, status, message }, ...prev.syncHistory.slice(0, 19)],
+    }));
+  }, []);
+
+  const githubHeaders = useMemo(
+    () => ({
+      Authorization: `Bearer ${githubPat.trim()}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+    }),
+    [githubPat]
+  );
+
+  const testGithubConnection = async () => {
+    const { githubOwner, githubRepo } = state.settings;
+    if (!githubPat.trim() || !githubOwner.trim() || !githubRepo.trim()) {
+      setSyncError('Enter PAT, Repository Owner, and Repository Name.');
+      setSyncStatus('error');
+      return;
+    }
+    setSyncStatus('connecting');
+    setSyncError('');
+    try {
+      const res = await fetch(`https://api.github.com/repos/${githubOwner.trim()}/${githubRepo.trim()}`, {
+        headers: githubHeaders,
+      });
+      if (!res.ok) throw new Error(`GitHub API ${res.status}: Verify token permissions or repo name.`);
+      const data = await res.json();
+      setSyncStatus('synced');
+      logSync('success', `Connected to ${data.full_name} (${data.private ? 'Private' : 'PUBLIC'}).`);
+      showToast(`Connected to ${data.full_name}`);
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err.message);
+      logSync('error', err.message);
+    }
+  };
+
+  const putGithubFile = async (path, contentObj, message) => {
+    const { githubOwner, githubRepo, githubBranch } = state.settings;
+    const url = `https://api.github.com/repos/${githubOwner.trim()}/${githubRepo.trim()}/contents/${path}`;
+    let sha;
+    const getRes = await fetch(`${url}?ref=${encodeURIComponent(githubBranch || 'main')}`, {
+      headers: githubHeaders,
+    });
+    if (getRes.ok) {
+      const existing = await getRes.json();
+      sha = existing.sha;
+    }
+    const body = {
+      message,
+      content: utf8ToBase64(JSON.stringify(contentObj, null, 2)),
+      branch: githubBranch || 'main',
+      ...(sha ? { sha } : {}),
+    };
+    const putRes = await fetch(url, {
+      method: 'PUT',
+      headers: githubHeaders,
+      body: JSON.stringify(body),
+    });
+    if (!putRes.ok) throw new Error(`Failed pushing ${path} (${putRes.status})`);
+  };
+
+  const pushAllToGithub = useCallback(async () => {
+    if (!githubPat.trim() || !state.settings.githubOwner.trim() || !state.settings.githubRepo.trim()) {
+      setSyncError('Connect GitHub credentials first.');
+      setSyncStatus('error');
+      return;
+    }
+    setSyncStatus('connecting');
+    setSyncError('');
+    try {
+      const files = [
+        { path: 'data/workouts/running.json', data: state.workouts.filter((w) => w.discipline === 'running') },
+        { path: 'data/workouts/cycling.json', data: state.workouts.filter((w) => w.discipline === 'cycling') },
+        { path: 'data/workouts/swimming.json', data: state.workouts.filter((w) => w.discipline === 'swimming') },
+        { path: 'data/workouts/strength.json', data: state.workouts.filter((w) => w.discipline === 'strength') },
+        { path: 'data/recovery.json', data: state.recoveryLogs },
+        { path: 'data/goals.json', data: state.goals },
+        { path: 'data/journal.json', data: state.journalEntries },
+        { path: 'data/research.json', data: state.researchItems },
+        { path: 'data/planner.json', data: state.plannedSessions },
+        {
+          path: 'data/manifest.json',
+          data: {
+            schemaVersion: SCHEMA_VERSION,
+            updatedAt: new Date().toISOString(),
+            profile: state.profile,
+            settings: state.settings,
+            personalRecords: state.personalRecords,
+            hydrationByDate: state.hydrationByDate,
+          },
+        },
+      ];
+      for (const f of files) {
+        await putGithubFile(f.path, f.data, `VECTRA LAB sync: ${f.path}`);
+      }
+      const now = new Date();
+      const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      setLastSyncTime(ts);
+      setSyncStatus('synced');
+      logSync('success', `Pushed ${files.length} JSON files to GitHub.`);
+      showToast('Synced all data to GitHub.');
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err.message);
+      logSync('error', err.message);
+    }
+  }, [githubPat, state, githubHeaders, logSync, showToast]);
+
+  const pullFromGithub = async () => {
+    const { githubOwner, githubRepo, githubBranch } = state.settings;
+    if (!githubPat.trim() || !githubOwner.trim() || !githubRepo.trim()) {
+      setSyncError('Connect GitHub credentials first.');
+      setSyncStatus('error');
+      return;
+    }
+    setSyncStatus('connecting');
+    setSyncError('');
+    try {
+      const fetchFile = async (path, fallback) => {
+        const res = await fetch(
+          `https://api.github.com/repos/${githubOwner.trim()}/${githubRepo.trim()}/contents/${path}?ref=${encodeURIComponent(githubBranch || 'main')}`,
+          { headers: githubHeaders }
+        );
+        if (!res.ok) return fallback;
+        const json = await res.json();
+        return JSON.parse(base64ToUtf8(json.content));
+      };
+      const [run, cyc, swm, str, rec, goals, journal, research, planner, manifest] = await Promise.all([
+        fetchFile('data/workouts/running.json', []),
+        fetchFile('data/workouts/cycling.json', []),
+        fetchFile('data/workouts/swimming.json', []),
+        fetchFile('data/workouts/strength.json', []),
+        fetchFile('data/recovery.json', []),
+        fetchFile('data/goals.json', []),
+        fetchFile('data/journal.json', []),
+        fetchFile('data/research.json', []),
+        fetchFile('data/planner.json', []),
+        fetchFile('data/manifest.json', null),
+      ]);
+      setState((prev) => ({
+        ...prev,
+        workouts: [...run, ...cyc, ...swm, ...str],
+        recoveryLogs: rec,
+        goals,
+        journalEntries: journal,
+        researchItems: research,
+        plannedSessions: planner,
+        ...(manifest
+          ? {
+              profile: manifest.profile || prev.profile,
+              personalRecords: manifest.personalRecords || prev.personalRecords,
+              hydrationByDate: manifest.hydrationByDate || prev.hydrationByDate,
+            }
+          : {}),
+      }));
+      const now = new Date();
+      const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      setLastSyncTime(ts);
+      setSyncStatus('synced');
+      logSync('success', 'Pulled latest backup from GitHub.');
+      showToast('Pulled latest backup from GitHub.');
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err.message);
+      logSync('error', err.message);
+    }
+  };
+
+  // Computed metrics (zero / null until user enters real data)
+  const weeklyWorkouts = useMemo(() => state.workouts.filter((w) => w.date >= '2026-12-25'), [state.workouts]);
+  const weeklyRunKm = weeklyWorkouts.filter((w) => w.discipline === 'running').reduce((a, w) => a + (w.distanceKm || 0), 0);
+  const weeklyCycleKm = weeklyWorkouts.filter((w) => w.discipline === 'cycling').reduce((a, w) => a + (w.distanceKm || 0), 0);
+  const totalDurationMin = weeklyWorkouts.reduce((a, w) => a + (w.durationMin || 0), 0);
+  const latestRecovery = useMemo(
+    () => [...state.recoveryLogs].sort((a, b) => (a.date < b.date ? 1 : -1))[0] || null,
+    [state.recoveryLogs]
+  );
+
+  const todayGlasses = state.hydrationByDate[TODAY_ISO] || 0;
+  const hydrationGoal = state.settings.hydrationGoalGlasses || 10;
+  const adjustHydration = (delta) => {
+    setState((prev) => ({
+      ...prev,
+      hydrationByDate: { ...prev.hydrationByDate, [TODAY_ISO]: Math.max(0, (prev.hydrationByDate[TODAY_ISO] || 0) + delta) },
+    }));
+  };
+
+  const handleSaveWorkout = (record) => {
+    setState((prev) => {
+      const exists = prev.workouts.some((w) => w.id === record.id);
+      return {
+        ...prev,
+        workouts: exists ? prev.workouts.map((w) => (w.id === record.id ? record : w)) : [record, ...prev.workouts],
+      };
+    });
+    setEditingWorkout(null);
+    showToast(editingWorkout ? 'Workout updated.' : 'Workout logged.');
+  };
+
+  const handleDeleteWorkout = (id) => {
+    setState((prev) => ({ ...prev, workouts: prev.workouts.filter((w) => w.id !== id) }));
+    showToast('Workout deleted.');
+  };
+
+  // ============================================================================
+  // 1. OVERVIEW — 3-ROW BENTO LAYOUT
+  // ============================================================================
+  const renderOverview = () => {
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const barData = days.map((day, idx) => ({
+      day,
+      minutes: Math.round(state.workouts.filter((_, i) => i % 7 === idx).reduce((a, w) => a + (w.durationMin || 0), 0)),
+    }));
+
+    const radarData = [
+      { metric: 'Endurance', value: Math.min(100, Math.round(weeklyRunKm * 2)) },
+      { metric: 'Cycling', value: Math.min(100, Math.round(weeklyCycleKm)) },
+      { metric: 'Readiness', value: latestRecovery?.readiness || 0 },
+      { metric: 'Sleep', value: latestRecovery?.sleepHours ? Math.min(100, Math.round((latestRecovery.sleepHours / 8.5) * 100)) : 0 },
+      { metric: 'Hydration', value: Math.min(100, Math.round((todayGlasses / hydrationGoal) * 100)) },
+      { metric: 'Goals', value: state.goals.length ? Math.round((state.goals.filter((g) => g.achieved).length / state.goals.length) * 100) : 0 },
+    ];
+
+    const heroPct = latestRecovery?.readiness != null
+      ? latestRecovery.readiness
+      : state.workouts.length
+      ? Math.min(100, Math.round((weeklyRunKm / Math.max(1, state.settings.weeklyRunTargetKm)) * 100))
+      : null;
+
+    return (
+      <div className="space-y-5">
+        {/* ROW 1: Hero Progress Arc + 6 Key Gradient Stat Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-5 cyan-hero-card rounded-3xl p-6 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-white text-[#061113] flex items-center justify-center shadow-lg">
+                  <Sparkles size={18} strokeWidth={2.4} />
+                </div>
+                <div>
+                  <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide text-white leading-none">
+                    Your Progress
+                  </h2>
+                  <p className="text-xs text-white/80 mt-0.5">Fri, 01 Jan 2027 • {state.profile.name}</p>
+                </div>
+              </div>
+              <Badge variant="cyan">{state.workouts.length ? `${state.workouts.length} Logged` : 'Zero-Data'}</Badge>
+            </div>
+
+            <div className="my-4">
+              <HeroArcGauge
+                percent={heroPct}
+                primaryLabel={latestRecovery?.readiness != null ? 'Readiness Score' : 'Weekly Run Goal'}
+                subLabel={
+                  state.workouts.length
+                    ? `${formatDist(weeklyRunKm, units)} / ${state.settings.weeklyRunTargetKm} ${distUnit(units)}`
+                    : 'Log a session or check-in'
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-white/15">
+              <span className="text-xs text-white/85">
+                Goals Completed: <strong className="text-white">{state.goals.filter((g) => g.achieved).length} / {state.goals.length}</strong>
+              </span>
+              <button
+                onClick={() => { setEditingWorkout(null); setWorkoutModalOpen(true); }}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-[#051011] text-xs font-extrabold uppercase tracking-wider hover:bg-[#E8EEF2] cursor-pointer"
+              >
+                <Plus size={13} /> Log
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <GradientStatCard icon={Activity} label="Weekly Run" value={formatDist(weeklyRunKm, units)} unit={distUnit(units)} sublabel="Distance" onClick={() => setActiveNav('training')} />
+            <GradientStatCard icon={Bike} label="Weekly Cycle" value={formatDist(weeklyCycleKm, units)} unit={distUnit(units)} sublabel="Distance" onClick={() => setActiveNav('training')} />
+            <GradientStatCard icon={Clock} label="Duration" value={formatDuration(totalDurationMin)} unit="" sublabel="Weekly" onClick={() => setActiveNav('training')} />
+            <GradientStatCard icon={Zap} label="VO₂ Max" value={latestRecovery?.vo2Max ?? '—'} unit={latestRecovery?.vo2Max ? 'ml/kg' : ''} sublabel="Estimate" onClick={() => setActiveNav('performance')} />
+            <GradientStatCard icon={Heart} label="Resting HR" value={latestRecovery?.restingHR ?? '—'} unit={latestRecovery?.restingHR ? 'bpm' : ''} sublabel="Baseline" onClick={() => setActiveNav('recovery')} />
+            <GradientStatCard icon={Flame} label="HRV" value={latestRecovery?.hrv ?? '—'} unit={latestRecovery?.hrv ? 'ms' : ''} sublabel="Recovery" onClick={() => setActiveNav('recovery')} />
+          </div>
+        </div>
+
+        {/* ROW 2: Recharts Pill Bar Chart + Ring Gauges + 6-Axis Radar */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <GlassCard className="lg:col-span-5 p-5 flex flex-col">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-white">Activity Progress</h3>
+                <p className="text-xs text-[#8A9CA0]">Click any bar to highlight</p>
+              </div>
+              <Badge variant="cyan">Weekly</Badge>
+            </div>
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={barData} margin={{ top: 10, right: 6, left: -24, bottom: 0 }}>
+                  <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <XAxis dataKey="day" stroke="#8A9CA0" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#8A9CA0" fontSize={10} tickLine={false} axisLine={false} />
+                  <Tooltip content={<CustomTooltip unit="min" />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
+                  <Bar
+                    dataKey="minutes"
+                    name="Minutes"
+                    radius={[16, 16, 16, 16]}
+                    maxBarSize={28}
+                    onClick={(_, idx) => setActiveBarDay(idx)}
+                  >
+                    {barData.map((_, idx) => (
+                      <Cell
+                        key={idx}
+                        fill={idx === activeBarDay ? COLORS.cyan : COLORS.tealMuted}
+                        className="cursor-pointer transition-all"
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </GlassCard>
+
+          <GlassCard className="lg:col-span-4 p-5 flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-white">Vitals & Rings</h3>
+              <button onClick={() => setActiveNav('recovery')} className="text-[11px] font-bold uppercase text-[#00D5B8] hover:underline cursor-pointer">Check-In →</button>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              <RingMetricCard label="Heart Rate" value={latestRecovery?.restingHR ?? '—'} unit="bpm" percent={latestRecovery?.restingHR ? 72 : 0} color={COLORS.cyan} onClick={() => setActiveNav('recovery')} />
+              <RingMetricCard label="Water" value={(todayGlasses * 0.25).toFixed(1)} unit="L" percent={Math.min(100, Math.round((todayGlasses / hydrationGoal) * 100))} color="#19F0D3" onClick={() => adjustHydration(1)} />
+              <RingMetricCard label="Sleep" value={latestRecovery?.sleepHours ?? '—'} unit="hrs" percent={latestRecovery?.sleepHours ? Math.min(100, Math.round((latestRecovery.sleepHours / 8.5) * 100)) : 0} color={COLORS.yellow} onClick={() => setActiveNav('recovery')} />
+            </div>
+            <div className="mt-4 flex items-center justify-between rounded-2xl bg-black/35 border border-white/10 px-3.5 py-2">
+              <span className="text-xs text-[#8A9CA0] flex items-center gap-1.5">
+                <Droplets size={14} className="text-[#00D5B8]" /> Hydration ({todayGlasses}/{hydrationGoal})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button onClick={() => adjustHydration(-1)} className="w-7 h-7 rounded-full bg-white/10 text-white flex items-center justify-center hover:bg-white/20 cursor-pointer"><Minus size={12} /></button>
+                <button onClick={() => adjustHydration(1)} className="w-7 h-7 rounded-full bg-[#00D5B8] text-[#051011] flex items-center justify-center shadow-[0_0_12px_rgba(0,213,184,0.45)] cursor-pointer"><Plus size={12} /></button>
+              </div>
+            </div>
+          </GlassCard>
+
+          <GlassCard className="lg:col-span-3 p-5 flex flex-col">
+            <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-white mb-1">Balance Radar</h3>
+            <p className="text-[11px] text-[#8A9CA0] mb-2">6-axis athlete profile</p>
+            <div className="h-48 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart data={radarData}>
+                  <PolarGrid stroke="rgba(255,255,255,0.12)" />
+                  <PolarAngleAxis dataKey="metric" tick={{ fill: '#8A9CA0', fontSize: 10 }} />
+                  <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+                  <Radar dataKey="value" stroke={COLORS.cyan} fill={COLORS.cyan} fillOpacity={0.28} strokeWidth={2} />
+                </RadarChart>
+              </ResponsiveContainer>
+            </div>
+          </GlassCard>
+        </div>
+
+        {/* ROW 3: 365-Day Heatmap + Recent Workouts + Sports-Science Intelligence */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <GlassCard className="lg:col-span-12 p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-white">365-Day Consistency Heatmap</h3>
+                <p className="text-xs text-[#8A9CA0]">Hover any cell to inspect logged workouts</p>
+              </div>
+              <Badge variant="default">{state.workouts.length} Total Sessions</Badge>
+            </div>
+            <ConsistencyHeatmap workouts={state.workouts} />
+          </GlassCard>
+
+          <GlassCard className="lg:col-span-7 p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-white">Recent Workouts</h3>
+              <button onClick={() => setActiveNav('training')} className="text-xs font-bold uppercase text-[#00D5B8] hover:underline cursor-pointer">View All →</button>
+            </div>
+            {state.workouts.length ? (
+              <div className="divide-y divide-white/[0.08]">
+                {state.workouts.slice(0, 5).map((w) => (
+                  <div key={w.id} className="py-3 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-bold text-white">{w.title}</div>
+                      <div className="text-[11px] text-[#8A9CA0] capitalize">{w.date} • {w.discipline} • RPE {w.rpe}</div>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div className="font-display text-lg font-extrabold text-[#00D5B8]">
+                        {w.discipline === 'strength' ? formatDuration(w.durationMin) : `${formatDist(w.distanceKm, units)} ${distUnit(units)}`}
+                      </div>
+                      <div className="text-[10px] text-[#8A9CA0]">
+                        {w.discipline === 'running' ? formatPace(w.distanceKm, w.durationMin, units) : formatDuration(w.durationMin)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyFrame compact icon={Activity} title="No Workouts Yet" description="Log your first run, ride, or strength session." actionLabel="Log Workout" onAction={() => { setEditingWorkout(null); setWorkoutModalOpen(true); }} />
+            )}
+          </GlassCard>
+
+          <GlassCard className="lg:col-span-5 p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                  <Zap size={18} className="text-[#00D5B8]" /> Sports-Science Intelligence
+                </h3>
+                <Badge variant="default">{state.goals.length} Goals</Badge>
+              </div>
+              {state.workouts.length > 0 ? (
+                <div className="space-y-3 text-xs text-white/90 leading-relaxed">
+                  <p>
+                    <strong className="text-[#00D5B8]">Simple Explanation:</strong> You have logged{' '}
+                    <strong>{state.workouts.length}</strong> session(s) totaling <strong>{formatDuration(totalDurationMin)}</strong>.
+                  </p>
+                  <button
+                    onClick={() => setScienceExpanded(!scienceExpanded)}
+                    className="inline-flex items-center gap-1 text-[#00D5B8] font-bold uppercase tracking-wider hover:underline cursor-pointer"
+                  >
+                    {scienceExpanded ? 'Hide' : 'Show'} Scientific Explanation {scienceExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  </button>
+                  {scienceExpanded && (
+                    <div className="p-3 rounded-2xl bg-black/35 border border-white/10 text-[11px] text-[#8A9CA0]">
+                      Progressive endurance volume supports mitochondrial biogenesis and capillary density. Monitor HRV and sleep alongside weekly load to manage fatigue. No medical diagnoses are generated.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <EmptyFrame compact icon={Sparkles} title="Awaiting Athlete Data" description="Enter workouts and recovery logs to generate honest, evidence-informed observations." />
+              )}
+            </div>
+          </GlassCard>
+        </div>
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // 2. TRAINING
+  // ============================================================================
+  const renderTraining = () => {
+    const visible = state.workouts.filter((w) => trainingTab === 'all' || w.discipline === trainingTab);
+    return (
+      <div className="space-y-5">
+        <SectionHeader
+          title="Training Log"
+          subtitle="Discipline tracking with live automatic pace & speed calculations."
+          action={
+            <button onClick={() => { setEditingWorkout(null); setWorkoutModalOpen(true); }} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase tracking-wider shadow-[0_0_24px_rgba(0,213,184,0.45)] cursor-pointer">
+              <Plus size={14} /> Log Workout
+            </button>
+          }
+        />
+        <div className="gloo-glass rounded-full p-1 inline-flex flex-wrap gap-1">
+          {['all', 'running', 'cycling', ...(state.settings.swimmingEnabled ? ['swimming'] : []), 'strength'].map((t) => (
+            <button
+              key={t}
+              onClick={() => setTrainingTab(t)}
+              className={`px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                trainingTab === t ? 'bg-[#00D5B8] text-[#051011] shadow-[0_0_18px_rgba(0,213,184,0.45)]' : 'text-[#8A9CA0] hover:text-white'
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <GlassCard className="p-5 overflow-hidden">
+          {visible.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-white/10 text-[10px] uppercase tracking-wider text-[#8A9CA0]">
+                    <th className="py-3 px-3">Date</th>
+                    <th className="py-3 px-3">Session</th>
+                    <th className="py-3 px-3">Discipline</th>
+                    <th className="py-3 px-3">Volume</th>
+                    <th className="py-3 px-3">Pace / Speed</th>
+                    <th className="py-3 px-3">RPE</th>
+                    <th className="py-3 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {visible.map((w) => (
+                    <tr key={w.id} className="hover:bg-white/[0.04]">
+                      <td className="py-3 px-3 text-[#8A9CA0] tabular-nums">{w.date}</td>
+                      <td className="py-3 px-3 font-semibold text-white">{w.title}</td>
+                      <td className="py-3 px-3 capitalize"><Badge variant="cyan">{w.discipline}</Badge></td>
+                      <td className="py-3 px-3 tabular-nums text-white">
+                        {w.discipline === 'strength' ? formatDuration(w.durationMin) : `${formatDist(w.distanceKm, units)} ${distUnit(units)}`}
+                      </td>
+                      <td className="py-3 px-3 tabular-nums text-[#00D5B8]">
+                        {w.discipline === 'running' ? formatPace(w.distanceKm, w.durationMin, units) : w.discipline === 'cycling' ? `${formatSpeed(w.distanceKm, w.durationMin, units)} ${speedUnit(units)}` : '—'}
+                      </td>
+                      <td className="py-3 px-3 tabular-nums">{w.rpe}/10</td>
+                      <td className="py-3 px-3 text-right">
+                        <button onClick={() => { setEditingWorkout(w); setWorkoutModalOpen(true); }} className="p-1.5 text-[#8A9CA0] hover:text-[#00D5B8] cursor-pointer"><Edit3 size={14} /></button>
+                        <button onClick={() => handleDeleteWorkout(w.id)} className="p-1.5 text-[#8A9CA0] hover:text-[#FF5C5C] cursor-pointer"><Trash2 size={14} /></button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyFrame icon={Activity} title="No Workouts Yet" description="Click below to log your first session." actionLabel="Log Workout" onAction={() => { setEditingWorkout(null); setWorkoutModalOpen(true); }} />
+          )}
+        </GlassCard>
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // 3. PERFORMANCE
+  // ============================================================================
+  const [newPr, setNewPr] = useState({ category: 'Running', event: '', value: '', date: TODAY_ISO });
+  const renderPerformance = () => {
+    const recSorted = [...state.recoveryLogs].sort((a, b) => (a.date > b.date ? 1 : -1));
+    const addPr = (e) => {
+      e.preventDefault();
+      if (!newPr.event || !newPr.value) return;
+      setState((prev) => ({ ...prev, personalRecords: [{ id: uid('pr'), ...newPr }, ...prev.personalRecords] }));
+      setNewPr({ category: 'Running', event: '', value: '', date: TODAY_ISO });
+      showToast('Personal record saved.');
+    };
+
+    return (
+      <div className="space-y-6">
+        <SectionHeader title="Performance Analytics" subtitle="VO₂ Max trend, HRV vs baseline, Heart Rate & Personal Records." />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <GlassCard className="p-5">
+            <h3 className="font-display text-lg font-extrabold uppercase tracking-wider text-white mb-3">VO₂ Max Trend</h3>
+            {recSorted.length ? (
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={recSorted.map((r) => ({ date: r.date.slice(5), vo2: r.vo2Max }))}>
+                    <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                    <XAxis dataKey="date" stroke="#8A9CA0" fontSize={11} />
+                    <YAxis stroke="#8A9CA0" fontSize={11} domain={['auto', 'auto']} />
+                    <Tooltip content={<CustomTooltip unit="ml/kg" />} />
+                    <Line type="monotone" dataKey="vo2" name="VO₂ Max" stroke={COLORS.cyan} strokeWidth={3} dot={{ r: 4 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <EmptyFrame compact icon={TrendingUp} title="No VO₂ Max Data" description="Log VO₂ max inside Recovery." />
+            )}
+          </GlassCard>
+
+          <GlassCard className="p-5">
+            <h3 className="font-display text-lg font-extrabold uppercase tracking-wider text-white mb-3">HRV & Resting HR</h3>
+            {recSorted.length ? (
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={recSorted.map((r) => ({ date: r.date.slice(5), hrv: r.hrv, rhr: r.restingHR }))}>
+                    <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                    <XAxis dataKey="date" stroke="#8A9CA0" fontSize={11} />
+                    <YAxis stroke="#8A9CA0" fontSize={11} />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Area type="monotone" dataKey="hrv" name="HRV (ms)" stroke={COLORS.cyan} fill={COLORS.cyan} fillOpacity={0.22} />
+                    <Line type="monotone" dataKey="rhr" name="RHR (bpm)" stroke="#FFFFFF" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <EmptyFrame compact icon={Heart} title="No HRV Data" description="Log HRV & RHR inside Recovery." />
+            )}
+          </GlassCard>
+        </div>
+
+        <GlassCard className="p-5 border-[#00D5B8]/30">
+          <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-[#00D5B8] flex items-center gap-2 mb-4">
+            <Trophy size={18} /> Personal Records Database
+          </h3>
+          <form onSubmit={addPr} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 mb-4">
+            <select value={newPr.category} onChange={(e) => setNewPr({ ...newPr, category: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white">
+              <option>Running</option><option>Cycling</option><option>Strength</option><option>Custom</option>
+            </select>
+            <input type="text" required placeholder="Event (e.g., 1km, 5km, 10km)" value={newPr.event} onChange={(e) => setNewPr({ ...newPr, event: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            <input type="text" required placeholder="Time / Weight" value={newPr.value} onChange={(e) => setNewPr({ ...newPr, value: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            <input type="date" value={newPr.date} onChange={(e) => setNewPr({ ...newPr, date: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            <button type="submit" className="rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase px-3 py-2 cursor-pointer">+ Add PR</button>
+          </form>
+          {state.personalRecords.length ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {state.personalRecords.map((pr) => (
+                <div key={pr.id} className="cyan-grad-card p-4 rounded-3xl flex justify-between">
+                  <div>
+                    <Badge variant="default">{pr.category}</Badge>
+                    <div className="text-sm font-bold text-white mt-1.5">{pr.event}</div>
+                    <div className="font-display text-2xl font-extrabold text-white tabular-nums">{pr.value}</div>
+                    <div className="text-[10px] text-white/75">{pr.date}</div>
+                  </div>
+                  <button onClick={() => setState((prev) => ({ ...prev, personalRecords: prev.personalRecords.filter((x) => x.id !== pr.id) }))} className="text-white/70 hover:text-white cursor-pointer"><Trash2 size={14} /></button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyFrame compact icon={Trophy} title="No Personal Records Yet" description="Add your first benchmark above." />
+          )}
+        </GlassCard>
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // 4. RECOVERY & HEALTH
+  // ============================================================================
+  const [recForm, setRecForm] = useState({ date: TODAY_ISO, sleepHours: '', readiness: '', fatigue: '3', soreness: '3', hrv: '', restingHR: '', vo2Max: '', weightKg: '', notes: '' });
+  const renderRecovery = () => {
+    const saveRec = (e) => {
+      e.preventDefault();
+      const entry = {
+        id: uid('r'),
+        date: recForm.date,
+        sleepHours: recForm.sleepHours ? parseFloat(recForm.sleepHours) : null,
+        readiness: recForm.readiness ? parseInt(recForm.readiness, 10) : null,
+        fatigue: parseInt(recForm.fatigue, 10) || 3,
+        soreness: parseInt(recForm.soreness, 10) || 3,
+        hrv: recForm.hrv ? parseInt(recForm.hrv, 10) : null,
+        restingHR: recForm.restingHR ? parseInt(recForm.restingHR, 10) : null,
+        vo2Max: recForm.vo2Max ? parseFloat(recForm.vo2Max) : null,
+        weightKg: recForm.weightKg ? parseFloat(recForm.weightKg) : null,
+        notes: recForm.notes,
+      };
+      setState((prev) => ({ ...prev, recoveryLogs: [entry, ...prev.recoveryLogs.filter((r) => r.date !== entry.date)] }));
+      showToast('Recovery check-in saved.');
+    };
+
+    const sleepFillPct = latestRecovery?.sleepHours ? Math.min(100, Math.round((latestRecovery.sleepHours / 9) * 100)) : 0;
+
+    return (
+      <div className="space-y-6">
+        <SectionHeader title="Recovery & Health" subtitle="Sleep, readiness, fatigue, soreness, hydration & body metrics. Non-diagnostic wellness tracking." />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <GlassCard className="lg:col-span-9 p-5">
+            <form onSubmit={saveRec} className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <input type="date" value={recForm.date} onChange={(e) => setRecForm({ ...recForm, date: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+              <input type="number" step="0.1" placeholder="Sleep (hrs)" value={recForm.sleepHours} onChange={(e) => setRecForm({ ...recForm, sleepHours: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+              <input type="number" min="0" max="100" placeholder="Readiness (0-100)" value={recForm.readiness} onChange={(e) => setRecForm({ ...recForm, readiness: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+              <input type="number" placeholder="HRV (ms)" value={recForm.hrv} onChange={(e) => setRecForm({ ...recForm, hrv: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+              <input type="number" placeholder="Resting HR (bpm)" value={recForm.restingHR} onChange={(e) => setRecForm({ ...recForm, restingHR: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+              <input type="number" step="0.1" placeholder="VO₂ Max" value={recForm.vo2Max} onChange={(e) => setRecForm({ ...recForm, vo2Max: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+              <input type="number" step="0.1" placeholder={`Weight (${weightUnit(units)})`} value={recForm.weightKg} onChange={(e) => setRecForm({ ...recForm, weightKg: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+              <button type="submit" className="rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase px-3 py-2 cursor-pointer">Save Check-In</button>
+              <div className="col-span-2">
+                <label className="block text-[10px] text-[#8A9CA0] uppercase mb-1">Fatigue: {recForm.fatigue}/10</label>
+                <input type="range" min="1" max="10" value={recForm.fatigue} onChange={(e) => setRecForm({ ...recForm, fatigue: e.target.value })} className="w-full accent-[#00D5B8]" />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-[10px] text-[#8A9CA0] uppercase mb-1">Soreness: {recForm.soreness}/10</label>
+                <input type="range" min="1" max="10" value={recForm.soreness} onChange={(e) => setRecForm({ ...recForm, soreness: e.target.value })} className="w-full accent-[#00D5B8]" />
+              </div>
+            </form>
+          </GlassCard>
+
+          <GlassCard className="lg:col-span-3 p-5 flex flex-col items-center justify-center">
+            <Moon size={18} className="text-[#DFFF00] mb-2" />
+            <div className="w-12 h-32 rounded-full bg-white/10 border border-white/15 overflow-hidden flex items-end p-1">
+              <div className="w-full rounded-full bg-gradient-to-t from-[#00D5B8] to-[#DFFF00] transition-all duration-500" style={{ height: `${sleepFillPct}%` }} />
+            </div>
+            <div className="font-display text-2xl font-extrabold text-white mt-2 tabular-nums">{latestRecovery?.sleepHours ?? '—'}h</div>
+            <div className="text-[10px] uppercase tracking-wider text-[#8A9CA0]">Sleep Gauge</div>
+          </GlassCard>
+        </div>
+
+        <p className="text-[11px] text-[#8A9CA0] flex items-center gap-1.5">
+          <Info size={13} className="text-[#00D5B8]" /> Recovery & Health logs are for personal self-tracking only and do not constitute medical advice or diagnoses.
+        </p>
+
+        {!state.recoveryLogs.length ? (
+          <EmptyFrame icon={Heart} title="No Recovery Logs Yet" description="Submit your first check-in to illuminate your Overview rings." />
+        ) : (
+          <GlassCard className="p-5">
+            <div className="divide-y divide-white/[0.08] text-xs">
+              {state.recoveryLogs.map((r) => (
+                <div key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-white tabular-nums">{r.date}</span>
+                  <span className="text-[#8A9CA0] tabular-nums">
+                    Sleep: {r.sleepHours ?? '—'}h • Readiness: {r.readiness ?? '—'}% • HRV: {r.hrv ?? '—'}ms • RHR: {r.restingHR ?? '—'} • Fatigue: {r.fatigue}/10
+                  </span>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+        )}
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // 5. TRAINING PLANNER
+  // ============================================================================
+  const [planForm, setPlanForm] = useState({ date: TODAY_ISO, time: '06:30', discipline: 'running', title: '', status: 'planned' });
+  const renderPlanner = () => {
+    const addPlan = (e) => {
+      e.preventDefault();
+      if (!planForm.title) return;
+      setState((prev) => ({ ...prev, plannedSessions: [{ id: uid('p'), ...planForm }, ...prev.plannedSessions] }));
+      setPlanForm({ ...planForm, title: '' });
+      showToast('Session scheduled.');
+    };
+    const completedCount = state.plannedSessions.filter((p) => p.status === 'completed').length;
+    const progressPct = state.plannedSessions.length ? Math.round((completedCount / state.plannedSessions.length) * 100) : 0;
+
+    return (
+      <div className="space-y-5">
+        <SectionHeader
+          title="Training Planner"
+          subtitle="Weekly & Monthly glassmorphic calendar with session status tracking."
+          action={
+            <div className="gloo-glass rounded-full p-1 inline-flex">
+              {['week', 'month'].map((v) => (
+                <button key={v} onClick={() => setPlannerView(v)} className={`px-3.5 py-1 rounded-full text-xs font-bold uppercase cursor-pointer ${plannerView === v ? 'bg-[#00D5B8] text-[#051011]' : 'text-[#8A9CA0]'}`}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          }
+        />
+        <GlassCard className="p-5">
+          <form onSubmit={addPlan} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+            <input type="date" value={planForm.date} onChange={(e) => setPlanForm({ ...planForm, date: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            <input type="time" value={planForm.time} onChange={(e) => setPlanForm({ ...planForm, time: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            <select value={planForm.discipline} onChange={(e) => setPlanForm({ ...planForm, discipline: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white">
+              <option value="running">Running</option><option value="cycling">Cycling</option><option value="strength">Strength</option>
+            </select>
+            <input type="text" required placeholder="Session title & target" value={planForm.title} onChange={(e) => setPlanForm({ ...planForm, title: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            <button type="submit" className="rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase px-3 py-2 cursor-pointer">+ Schedule</button>
+          </form>
+          <div className="mt-4">
+            <div className="flex justify-between text-[11px] text-[#8A9CA0] mb-1">
+              <span>Completion Progress</span>
+              <span className="text-[#00D5B8] font-bold">{completedCount}/{state.plannedSessions.length} ({progressPct}%)</span>
+            </div>
+            <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+              <div className="h-full bg-[#00D5B8] transition-all duration-500" style={{ width: `${progressPct}%` }} />
+            </div>
+          </div>
+        </GlassCard>
+
+        {state.plannedSessions.length ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {state.plannedSessions.map((p) => (
+              <GlassCard key={p.id} className="p-4 flex justify-between items-start">
+                <div>
+                  <Badge variant={p.status === 'completed' ? 'emerald' : p.status === 'missed' ? 'danger' : 'cyan'}>{p.status}</Badge>
+                  <div className="text-sm font-bold text-white mt-2">{p.title}</div>
+                  <div className="text-[11px] text-[#8A9CA0] capitalize">{p.date} • {p.time} • {p.discipline}</div>
+                </div>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => setState((prev) => ({ ...prev, plannedSessions: prev.plannedSessions.map((x) => (x.id === p.id ? { ...x, status: x.status === 'completed' ? 'planned' : 'completed' } : x)) }))}
+                    className="p-1 text-[#00D5B8] cursor-pointer"
+                    title="Toggle completed"
+                  >
+                    <CheckCircle2 size={18} />
+                  </button>
+                  <button onClick={() => setState((prev) => ({ ...prev, plannedSessions: prev.plannedSessions.filter((x) => x.id !== p.id) }))} className="p-1 text-[#8A9CA0] hover:text-[#FF5C5C] cursor-pointer"><Trash2 size={15} /></button>
+                </div>
+              </GlassCard>
+            ))}
+          </div>
+        ) : (
+          <EmptyFrame icon={Calendar} title="Planner Empty" description="Schedule your upcoming training sessions above." />
+        )}
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // 6. JOURNAL
+  // ============================================================================
+  const [jForm, setJForm] = useState({ date: TODAY_ISO, category: 'Training', title: '', content: '' });
+  const renderJournal = () => {
+    const addEntry = (e) => {
+      e.preventDefault();
+      if (!jForm.title || !jForm.content) return;
+      setState((prev) => ({ ...prev, journalEntries: [{ id: uid('j'), ...jForm }, ...prev.journalEntries] }));
+      setJForm({ date: TODAY_ISO, category: 'Training', title: '', content: '' });
+      showToast('Journal entry saved.');
+    };
+    const filtered = state.journalEntries.filter(
+      (j) =>
+        j.title.toLowerCase().includes(journalSearch.toLowerCase()) ||
+        j.content.toLowerCase().includes(journalSearch.toLowerCase())
+    );
+
+    return (
+      <div className="space-y-5">
+        <SectionHeader
+          title="Athlete Journal"
+          subtitle="Searchable chronological timeline for reflections & race reports."
+          action={
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A9CA0]" />
+              <input type="text" placeholder="Search entries..." value={journalSearch} onChange={(e) => setJournalSearch(e.target.value)} className="glass-input rounded-full pl-8 pr-4 py-1.5 text-xs text-white" />
+            </div>
+          }
+        />
+        <GlassCard className="p-5">
+          <form onSubmit={addEntry} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input type="date" value={jForm.date} onChange={(e) => setJForm({ ...jForm, date: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+              <select value={jForm.category} onChange={(e) => setJForm({ ...jForm, category: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white">
+                {JOURNAL_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+              </select>
+              <input type="text" required placeholder="Title" value={jForm.title} onChange={(e) => setJForm({ ...jForm, title: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            </div>
+            <textarea rows="3" required placeholder="Training observations, sensations, race report..." value={jForm.content} onChange={(e) => setJForm({ ...jForm, content: e.target.value })} className="glass-input w-full rounded-2xl px-3 py-2 text-sm text-white" />
+            <div className="flex justify-end">
+              <button type="submit" className="px-5 py-2 rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase cursor-pointer">Save Entry</button>
+            </div>
+          </form>
+        </GlassCard>
+        {filtered.length ? (
+          <div className="space-y-3">
+            {filtered.map((j) => (
+              <GlassCard key={j.id} className="p-5 flex justify-between items-start gap-3">
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-[11px] text-[#8A9CA0] tabular-nums">{j.date}</span>
+                    <Badge variant="cyan">{j.category}</Badge>
+                  </div>
+                  <h4 className="font-display text-lg font-extrabold text-white">{j.title}</h4>
+                  <p className="text-sm text-white/80 mt-1">{j.content}</p>
+                </div>
+                <button onClick={() => setState((prev) => ({ ...prev, journalEntries: prev.journalEntries.filter((x) => x.id !== j.id) }))} className="text-[#8A9CA0] hover:text-[#FF5C5C] cursor-pointer"><Trash2 size={14} /></button>
+              </GlassCard>
+            ))}
+          </div>
+        ) : (
+          <EmptyFrame icon={Edit3} title="Journal Empty" description="Write your first reflection above." />
+        )}
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // 7. GOALS & 2027 RADIAL NODE MAP
+  // ============================================================================
+  const [goalForm, setGoalForm] = useState({ title: '', category: 'Race', target: '', date: '2027-06-01' });
+  const renderGoals = () => {
+    const addGoal = (e) => {
+      e.preventDefault();
+      if (!goalForm.title) return;
+      setState((prev) => ({ ...prev, goals: [...prev.goals, { id: uid('g'), ...goalForm, achieved: false }] }));
+      setGoalForm({ title: '', category: 'Race', target: '', date: '2027-06-01' });
+      showToast('Goal added to 2027 Season.');
+    };
+    const cx = 350;
+    const cy = 200;
+    const radius = 140;
+
+    return (
+      <div className="space-y-5">
+        <SectionHeader title="Goals & 2027 Node Map" subtitle="Interactive glowing radial hub for upcoming races & milestones." />
+        <GlassCard className="p-4">
+          <form onSubmit={addGoal} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+            <input type="text" required placeholder="Goal / Race name" value={goalForm.title} onChange={(e) => setGoalForm({ ...goalForm, title: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white sm:col-span-2" />
+            <select value={goalForm.category} onChange={(e) => setGoalForm({ ...goalForm, category: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white">
+              <option>Race</option><option>Milestone</option><option>Habit</option><option>PR</option>
+            </select>
+            <input type="text" placeholder="Target (e.g., Sub-40 10K)" value={goalForm.target} onChange={(e) => setGoalForm({ ...goalForm, target: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            <button type="submit" className="rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase px-3 py-2 cursor-pointer">+ Add Node</button>
+          </form>
+        </GlassCard>
+        <GlassCard className="p-4 overflow-x-auto">
+          <svg viewBox="0 0 700 400" className="w-full h-[350px] min-w-[580px]">
+            <circle cx={cx} cy={cy} r={radius} fill="none" stroke="rgba(0,213,184,0.18)" strokeDasharray="6 6" />
+            {state.goals.map((g, idx) => {
+              const angle = (idx / Math.max(state.goals.length, 1)) * Math.PI * 2 - Math.PI / 2;
+              const nx = cx + Math.cos(angle) * radius;
+              const ny = cy + Math.sin(angle) * radius;
+              const color = g.achieved ? COLORS.yellow : COLORS.cyan;
+              return (
+                <g
+                  key={g.id}
+                  onClick={() => setState((prev) => ({ ...prev, goals: prev.goals.map((x) => (x.id === g.id ? { ...x, achieved: !x.achieved } : x)) }))}
+                  className="cursor-pointer"
+                >
+                  <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={color} strokeOpacity="0.55" strokeWidth="2" />
+                  <circle cx={nx} cy={ny} r="34" fill="#0A1719" stroke={color} strokeWidth="2" />
+                  <text x={nx} y={ny - 2} textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="700">{g.title.slice(0, 11)}</text>
+                  <text x={nx} y={ny + 11} textAnchor="middle" fill={color} fontSize="8">{g.target || g.category}</text>
+                </g>
+              );
+            })}
+            <circle cx={cx} cy={cy} r="54" fill="#071314" stroke={COLORS.cyan} strokeWidth="2.8" />
+            <text x={cx} y={cy - 3} textAnchor="middle" fill="#FFFFFF" fontSize="16" fontWeight="800" className="font-display">2027</text>
+            <text x={cx} y={cy + 14} textAnchor="middle" fill={COLORS.cyan} fontSize="10" fontWeight="700" letterSpacing="2">SEASON</text>
+            {!state.goals.length && (
+              <text x={cx} y={cy + 170} textAnchor="middle" fill="#8A9CA0" fontSize="11">Add a goal above to spawn glowing nodes</text>
+            )}
+          </svg>
+        </GlassCard>
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // 8. RESEARCH LIBRARY
+  // ============================================================================
+  const [resForm, setResForm] = useState({ title: '', authors: '', doi: '', category: RESEARCH_CATEGORIES[0], evidence: 'Established' });
+  const renderResearch = () => {
+    const addRes = (e) => {
+      e.preventDefault();
+      if (!resForm.title) return;
+      setState((prev) => ({ ...prev, researchItems: [{ id: uid('res'), ...resForm, bookmarked: false }, ...prev.researchItems] }));
+      setResForm({ title: '', authors: '', doi: '', category: RESEARCH_CATEGORIES[0], evidence: 'Established' });
+      showToast('Study added.');
+    };
+    const filtered = state.researchItems.filter(
+      (r) =>
+        r.title.toLowerCase().includes(researchSearch.toLowerCase()) ||
+        r.category.toLowerCase().includes(researchSearch.toLowerCase())
+    );
+
+    return (
+      <div className="space-y-5">
+        <SectionHeader
+          title="Research Library"
+          subtitle="Zero fabricated DOIs. Save and categorize verified sports-science studies."
+          action={
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A9CA0]" />
+              <input type="text" placeholder="Search library..." value={researchSearch} onChange={(e) => setResearchSearch(e.target.value)} className="glass-input rounded-full pl-8 pr-4 py-1.5 text-xs text-white" />
+            </div>
+          }
+        />
+        <GlassCard className="p-5">
+          <form onSubmit={addRes} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input type="text" required placeholder="Study title" value={resForm.title} onChange={(e) => setResForm({ ...resForm, title: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white sm:col-span-2" />
+            <input type="text" placeholder="Authors / Publication" value={resForm.authors} onChange={(e) => setResForm({ ...resForm, authors: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white" />
+            <div className="flex gap-2">
+              <select value={resForm.category} onChange={(e) => setResForm({ ...resForm, category: e.target.value })} className="glass-input flex-1 rounded-2xl px-3 py-2 text-xs text-white">
+                {RESEARCH_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+              </select>
+              <select value={resForm.evidence} onChange={(e) => setResForm({ ...resForm, evidence: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white">
+                <option>Established</option>
+                <option>Emerging</option>
+              </select>
+            </div>
+            <input type="text" placeholder="Verified DOI / Source URL" value={resForm.doi} onChange={(e) => setResForm({ ...resForm, doi: e.target.value })} className="glass-input rounded-2xl px-3 py-2 text-xs text-white sm:col-span-2" />
+            <div className="sm:col-span-2 flex justify-end">
+              <button type="submit" className="px-5 py-2 rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase cursor-pointer">+ Save Reference</button>
+            </div>
+          </form>
+        </GlassCard>
+        {filtered.length ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filtered.map((r) => (
+              <GlassCard key={r.id} className="p-5 flex justify-between items-start gap-2">
+                <div>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    <Badge variant="cyan">{r.category}</Badge>
+                    <Badge variant={r.evidence === 'Established' ? 'emerald' : 'amber'}>{r.evidence}</Badge>
+                  </div>
+                  <h4 className="font-display text-lg font-extrabold text-white">{r.title}</h4>
+                  <div className="text-xs text-[#8A9CA0] mt-0.5">{r.authors}</div>
+                  {r.doi && <div className="text-[11px] text-[#00D5B8] mt-2 truncate">{r.doi}</div>}
+                </div>
+                <button
+                  onClick={() => setState((prev) => ({ ...prev, researchItems: prev.researchItems.map((x) => (x.id === r.id ? { ...x, bookmarked: !x.bookmarked } : x)) }))}
+                  className={`cursor-pointer ${r.bookmarked ? 'text-[#DFFF00]' : 'text-[#8A9CA0]'}`}
+                >
+                  <Bookmark size={16} />
+                </button>
+              </GlassCard>
+            ))}
+          </div>
+        ) : (
+          <EmptyFrame icon={BookOpen} title="Library Empty" description="Add your own verified papers above." />
+        )}
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // 9. SETTINGS & LIVE GITHUB REST API SYNC
+  // ============================================================================
+  const fileRef = useRef(null);
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `vectra-lab-backup-${TODAY_ISO}.json`;
+    a.click();
+    showToast('JSON exported.');
+  };
+  const exportCsv = () => {
+    const headers = ['date', 'discipline', 'title', 'distanceKm', 'durationMin', 'rpe'];
+    const csv = [headers.join(','), ...state.workouts.map((w) => headers.map((h) => JSON.stringify(w[h] ?? '')).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `vectra-lab-workouts-${TODAY_ISO}.csv`;
+    a.click();
+    showToast('CSV exported.');
+  };
+
+  const renderSettings = () => (
+    <div className="space-y-6">
+      <SectionHeader title="Settings & GitHub API Sync" subtitle="Profile, units, JSON/CSV backups & live memory-only GitHub REST API sync." />
+      <GlassCard className="p-5 grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div>
+          <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Athlete Name</label>
+          <input type="text" value={state.profile.name} onChange={(e) => setState((prev) => ({ ...prev, profile: { ...prev.profile, name: e.target.value } }))} className="glass-input w-full rounded-2xl px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label className="block text-[10px] uppercase tracking-wider text-[#8A9CA0] mb-1">Units</label>
+          <select value={state.settings.units} onChange={(e) => setState((prev) => ({ ...prev, settings: { ...prev.settings, units: e.target.value } }))} className="glass-input w-full rounded-2xl px-3 py-2 text-xs text-white">
+            <option value="metric">Metric (km / kg)</option>
+            <option value="imperial">Imperial (mi / lb)</option>
+          </select>
+        </div>
+        <div className="flex items-end">
+          <button onClick={() => setState((prev) => ({ ...prev, settings: { ...prev.settings, swimmingEnabled: !prev.settings.swimmingEnabled } }))} className="gloo-glass w-full py-2.5 rounded-full text-xs font-bold uppercase text-[#00D5B8] cursor-pointer">
+            Swimming: {state.settings.swimmingEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+        <div className="flex items-end">
+          <button onClick={() => { setState(createEmptyState()); showToast('All local data cleared.'); }} className="w-full py-2.5 rounded-full border border-[#FF5C5C]/40 text-[#FF8585] text-xs font-bold uppercase cursor-pointer hover:bg-[#FF5C5C]/10">
+            Clear All Data
+          </button>
+        </div>
+      </GlassCard>
+
+      <GlassCard className="p-5 sm:p-6 border-[#00D5B8]/30 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FolderGit2 size={20} className="text-[#00D5B8]" />
+            <h3 className="font-display text-xl font-extrabold uppercase tracking-wider text-white">
+              GitHub REST API Sync
+            </h3>
+          </div>
+          <Badge variant={syncStatus === 'synced' ? 'emerald' : syncStatus === 'error' ? 'danger' : syncStatus === 'connecting' ? 'cyan' : 'amber'}>
+            {syncStatus === 'synced' ? `Synced ${lastSyncTime || ''}` : syncStatus === 'connecting' ? 'Connecting...' : syncStatus === 'error' ? 'Sync Error' : 'Offline'}
+          </Badge>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-[#FFB020]/10 border border-[#FFB020]/30 text-xs text-white/90 flex gap-2.5">
+          <ShieldAlert size={16} className="text-[#FFB020] shrink-0 mt-0.5" />
+          <span>
+            Your Fine-Grained Personal Access Token (PAT) is stored strictly in ephemeral React memory and is <strong>never written to localStorage</strong>. Always use a <strong>Private</strong> repository for personal athlete & health data.
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="relative">
+            <input
+              type={showPat ? 'text' : 'password'}
+              placeholder="GitHub PAT (memory only)"
+              value={githubPat}
+              onChange={(e) => setGithubPat(e.target.value)}
+              className="glass-input w-full rounded-2xl pl-3.5 pr-9 py-2.5 text-xs text-white"
+            />
+            <button type="button" onClick={() => setShowPat(!showPat)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A9CA0] hover:text-white cursor-pointer">
+              {showPat ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
+          <input type="text" placeholder="Repo Owner" value={state.settings.githubOwner} onChange={(e) => setState((prev) => ({ ...prev, settings: { ...prev.settings, githubOwner: e.target.value } }))} className="glass-input rounded-2xl px-3.5 py-2.5 text-xs text-white" />
+          <input type="text" placeholder="Repo Name" value={state.settings.githubRepo} onChange={(e) => setState((prev) => ({ ...prev, settings: { ...prev.settings, githubRepo: e.target.value } }))} className="glass-input rounded-2xl px-3.5 py-2.5 text-xs text-white" />
+          <input type="text" placeholder="Branch (main)" value={state.settings.githubBranch} onChange={(e) => setState((prev) => ({ ...prev, settings: { ...prev.settings, githubBranch: e.target.value } }))} className="glass-input rounded-2xl px-3.5 py-2.5 text-xs text-white" />
+        </div>
+
+        {syncError && <div className="text-xs text-[#FF8585] bg-[#FF5C5C]/10 border border-[#FF5C5C]/30 rounded-xl px-3 py-2">{syncError}</div>}
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button onClick={testGithubConnection} disabled={syncStatus === 'connecting'} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full gloo-glass text-xs font-bold uppercase text-white hover:border-[#00D5B8] cursor-pointer">
+            <Link2 size={14} /> Test Connection
+          </button>
+          <button onClick={pushAllToGithub} disabled={syncStatus === 'connecting'} className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase shadow-[0_0_20px_rgba(0,213,184,0.45)] cursor-pointer">
+            <Upload size={14} /> Push to GitHub
+          </button>
+          <button onClick={pullFromGithub} disabled={syncStatus === 'connecting'} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full gloo-glass text-xs font-bold uppercase text-white cursor-pointer">
+            <Download size={14} /> Pull from GitHub
+          </button>
+          {githubPat && (
+            <button onClick={() => { setGithubPat(''); setSyncStatus('offline'); showToast('Token cleared from memory.'); }} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#FF5C5C]/40 text-[#FF8585] text-xs font-bold uppercase cursor-pointer">
+              <Unlink size={14} /> Disconnect
+            </button>
+          )}
+        </div>
+
+        <div className="pt-3 border-t border-white/10">
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#8A9CA0] mb-2">Sync History</h4>
+          <div className="max-h-36 overflow-y-auto space-y-1.5 text-xs">
+            {state.syncHistory.map((h) => (
+              <div key={h.id} className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-black/30">
+                <span className="text-white/85 truncate pr-2">{h.message}</span>
+                <span className="text-[10px] text-[#8A9CA0] tabular-nums shrink-0">{h.timestamp}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </GlassCard>
+
+      <GlassCard className="p-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2.5">
+          <button onClick={exportJson} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase cursor-pointer"><Download size={14} /> Export JSON</button>
+          <button onClick={exportCsv} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full gloo-glass text-xs font-bold uppercase text-white cursor-pointer"><Download size={14} /> Export CSV</button>
+          <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const r = new FileReader();
+            r.onload = (ev) => {
+              try {
+                const parsed = JSON.parse(ev.target.result);
+                if (parsed?.schemaVersion) { setState(parsed); showToast('Backup imported.'); }
+              } catch { showToast('Invalid JSON.'); }
+            };
+            r.readAsText(file);
+          }} />
+          <button onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full gloo-glass text-xs font-bold uppercase text-white cursor-pointer"><Upload size={14} /> Import JSON</button>
+        </div>
+        <span className="text-[11px] text-[#8A9CA0]">Data model tags <code className="text-[#00D5B8]">source: "manual"</code> for future Garmin imports.</span>
+      </GlassCard>
+    </div>
+  );
+
+  // ============================================================================
+  // MAIN SHELL — FIXED GLOO GLASSY TOP CAPSULE TASKBAR
+  // ============================================================================
+  return (
+    <div className="min-h-screen text-white relative overflow-x-hidden cyan-black-canvas">
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
+        .font-display { font-family: 'Barlow Condensed', sans-serif; }
+        body { font-family: 'Inter', sans-serif; background: #06090B; }
+
+        .cyan-black-canvas {
+          background-color: #06090B;
+          background-image:
+            radial-gradient(920px circle at 10% -5%, rgba(0, 213, 184, 0.36), transparent 52%),
+            radial-gradient(880px circle at 95% 15%, rgba(0, 191, 166, 0.24), transparent 50%),
+            radial-gradient(760px circle at 50% 100%, rgba(4, 94, 84, 0.28), transparent 55%),
+            linear-gradient(155deg, #061A18 0%, #06090B 48%, #041312 100%);
+        }
+
+        .gloo-glass {
+          background: rgba(255, 255, 255, 0.06);
+          backdrop-filter: blur(24px);
+          -webkit-backdrop-filter: blur(24px);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+        }
+
+        .cyan-hero-card {
+          background: linear-gradient(135deg, rgba(0, 213, 184, 0.92) 0%, rgba(4, 94, 84, 0.88) 48%, rgba(8, 18, 20, 0.96) 100%);
+          border: 1px solid rgba(255, 255, 255, 0.22);
+          box-shadow: 0 20px 50px rgba(0, 213, 184, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        }
+
+        .cyan-grad-card {
+          background: linear-gradient(160deg, rgba(0, 213, 184, 0.86) 0%, rgba(4, 94, 84, 0.78) 52%, rgba(8, 18, 20, 0.95) 100%);
+          border: 1px solid rgba(255, 255, 255, 0.18);
+          box-shadow: 0 16px 36px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+        }
+
+        .glass-input {
+          background: rgba(6, 9, 11, 0.65);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          outline: none;
+        }
+        .glass-input:focus {
+          border-color: rgba(0, 213, 184, 0.75);
+          box-shadow: 0 0 0 3px rgba(0, 213, 184, 0.18);
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+      `}</style>
+
+      {/* Fixed Single-Capsule Frosted-Glass Top Taskbar */}
+      <header className="fixed top-3 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-[1440px] h-14 rounded-full gloo-glass px-3 sm:px-4 flex items-center justify-between gap-2">
+        <VectraLogo size={32} compact={false} />
+
+        {/* Single-row horizontally scrollable navigation pills (no cramped wrapping) */}
+        <nav className="hidden md:flex items-center gap-1 overflow-x-auto no-scrollbar py-1 px-1.5 rounded-full bg-black/25 border border-white/10 min-w-0">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveNav(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#00D5B8] text-[#051011] shadow-[0_0_20px_rgba(0,213,184,0.55)]'
+                    : 'text-white/75 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Icon size={13} strokeWidth={active ? 2.6 : 2} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Right Controls: Sync dot, + Log, Settings Gear */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setActiveNav('settings')}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-black/30 border border-white/15 text-[11px] font-semibold text-white/85 hover:border-[#00D5B8]/60 cursor-pointer"
+            title="GitHub Sync Status"
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                syncStatus === 'synced'
+                  ? 'bg-[#00D5B8] shadow-[0_0_8px_#00D5B8]'
+                  : syncStatus === 'error'
+                  ? 'bg-[#FF5C5C]'
+                  : syncStatus === 'connecting'
+                  ? 'bg-[#DFFF00] animate-pulse'
+                  : 'bg-[#8A9CA0]'
+              }`}
+            />
+            <span>{syncStatus === 'synced' ? 'Synced' : syncStatus === 'error' ? 'Error' : 'Offline'}</span>
+          </button>
+
+          <button
+            onClick={() => { setEditingWorkout(null); setWorkoutModalOpen(true); }}
+            className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#00D5B8] text-[#051011] text-xs font-extrabold uppercase tracking-wider shadow-[0_0_20px_rgba(0,213,184,0.55)] hover:bg-[#19F0D3] cursor-pointer"
+          >
+            <Plus size={14} strokeWidth={2.8} />
+            <span>Log</span>
+          </button>
+
+          <button
+            onClick={() => setActiveNav('settings')}
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+            title="Settings"
+          >
+            <SettingsIcon size={15} />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area with generous pt-24 clearance */}
+      <main className="max-w-[1440px] w-full mx-auto px-3 sm:px-5 pt-24 pb-24 md:pb-12">
+        {activeNav === 'overview' && renderOverview()}
+        {activeNav === 'training' && renderTraining()}
+        {activeNav === 'performance' && renderPerformance()}
+        {activeNav === 'recovery' && renderRecovery()}
+        {activeNav === 'planner' && renderPlanner()}
+        {activeNav === 'journal' && renderJournal()}
+        {activeNav === 'goals' && renderGoals()}
+        {activeNav === 'research' && renderResearch()}
+        {activeNav === 'settings' && renderSettings()}
+      </main>
+
+      {/* Mobile-only Floating Gloo Glassy Bottom Pill Dock */}
+      <nav className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 gloo-glass rounded-full p-1.5 flex items-center gap-1 shadow-2xl">
+        {[
+          { id: 'overview', icon: Home },
+          { id: 'training', icon: Activity },
+          { id: 'performance', icon: TrendingUp },
+          { id: 'recovery', icon: Heart },
+          { id: 'settings', icon: SettingsIcon },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = activeNav === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveNav(item.id)}
+              className={`w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                active
+                  ? 'bg-[#00D5B8] text-[#051011] shadow-[0_0_20px_rgba(0,213,184,0.65)]'
+                  : 'text-white/70 hover:text-white'
+              }`}
+            >
+              <Icon size={18} strokeWidth={active ? 2.6 : 2} />
+            </button>
+          );
+        })}
+      </nav>
+
+      <WorkoutModal
+        isOpen={workoutModalOpen}
+        onClose={() => { setWorkoutModalOpen(false); setEditingWorkout(null); }}
+        onSave={handleSaveWorkout}
+        initialWorkout={editingWorkout}
+        swimmingEnabled={state.settings.swimmingEnabled}
+        units={units}
+      />
+
+      {toast && (
+        <div className="fixed bottom-20 md:bottom-6 right-5 z-50 gloo-glass px-4 py-2.5 rounded-full border border-[#00D5B8]/60 text-xs font-bold text-white flex items-center gap-2 shadow-2xl">
+          <Check size={14} className="text-[#00D5B8]" /> {toast}
+        </div>
+      )}
+    </div>
+  );
+}
